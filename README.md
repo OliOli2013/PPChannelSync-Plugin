@@ -41,6 +41,8 @@ W 2.0.x silnik był zbyt mocno ograniczony i nie wykonywał dwóch funkcji znany
 
 ## Instalacja
 
+[Pobierz IPK 2.1.1](https://raw.githubusercontent.com/OliOli2013/PPChannelSync-Plugin/main/packages/enigma2-plugin-extensions-ppchannelsync_2.1.1_all.ipk) do ręcznej instalacji przez OPKG albo skorzystaj z poniższego instalatora na tunerze.
+
 ```sh
 wget -q -O - https://raw.githubusercontent.com/OliOli2013/PPChannelSync-Plugin/main/installer.sh | /bin/sh
 ```
@@ -48,6 +50,8 @@ wget -q -O - https://raw.githubusercontent.com/OliOli2013/PPChannelSync-Plugin/m
 Po instalacji wykonaj restart GUI Enigma2.
 
 ## Raporty
+
+Przed publicznym udostępnieniem raportu lub paczki wsparcia sprawdź ich zawartość. Nie dołączaj prywatnych adresów strumieni ani danych logowania.
 
 - raport główny: `/tmp/ppchannelsync_report.txt`
 - raport techniczny: `/tmp/ppchannelsync_details.txt`
