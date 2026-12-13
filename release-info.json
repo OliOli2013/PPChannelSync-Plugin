@@ -1,0 +1,5 @@
+{
+  "tag": "2.1.2",
+  "title": "PP Channel Sync 2.1.2",
+  "notes": "Aktualizacje przez HTTPS z obowiązkowym sprawdzeniem SHA-256. Automatyczny wybór IPK lub DEB. Poprawione testy lamedb, przywracania kopii oraz błędów instalacji."
+}

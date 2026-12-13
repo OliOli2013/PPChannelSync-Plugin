@@ -34,7 +34,7 @@ from Components.ActionMap import ActionMap
 from Components.Label import Label
 from Components.MenuList import MenuList
 
-PLUGIN_VERSION = "2.1.1"
+PLUGIN_VERSION = "2.1.2"
 PLUGIN_NAME = "PP Channel Sync"
 AUTHOR = "by Paweł Pawełek"
 CONTACT = "aio-iptv@wp.pl"
@@ -867,6 +867,8 @@ def detect_positions():
 
 
 def download_bytes(url, headers=None, max_bytes=MAX_DOWNLOAD_BYTES):
+    if not url.startswith("https://"):
+        raise ValueError("Pobieranie wymaga adresu HTTPS.")
     error = None
     if Request is not None and urlopen is not None:
         try:
@@ -877,38 +879,42 @@ def download_bytes(url, headers=None, max_bytes=MAX_DOWNLOAD_BYTES):
             }
             if headers:
                 req_headers.update(headers)
-            response = urlopen(Request(url, headers=req_headers), timeout=45)
-            data = response.read(max_bytes + 1)
+            import ssl
+            response = urlopen(Request(url, headers=req_headers), timeout=45,
+                               context=ssl.create_default_context())
+            try:
+                if not response.geturl().startswith("https://"):
+                    raise ValueError("Przekierowanie poza HTTPS.")
+                data = response.read(max_bytes + 1)
+            finally:
+                response.close()
+        except Exception as exc:
+            error = exc
+        else:
             if len(data) > max_bytes:
-                raise Exception("Pobrany plik przekracza limit rozmiaru.")
+                raise ValueError("Pobrany plik przekracza limit rozmiaru.")
             return data
-        except Exception as exc:
-            error = exc
-    tmp = tempfile.mktemp(prefix="ppcs2_dl_")
-    for command in (
-        ["wget", "-q", "--no-check-certificate", "-O", tmp, url],
-        ["curl", "-L", "-k", "-sS", "--max-time", "60", "-o", tmp, url],
-    ):
-        try:
-            ret = subprocess.call(command)
-            if ret == 0 and os.path.isfile(tmp):
-                if os.path.getsize(tmp) > max_bytes:
-                    raise Exception("Pobrany plik przekracza limit rozmiaru.")
-                with open(tmp, "rb") as handle:
-                    data = handle.read()
-                try:
-                    os.unlink(tmp)
-                except Exception:
-                    pass
-                return data
-        except Exception as exc:
-            error = exc
+
+    # Older Python builds may lack SSLContext. curl verifies certificates too.
+    fd, tmp = tempfile.mkstemp(prefix="ppcs2_dl_")
+    os.close(fd)
     try:
-        if os.path.isfile(tmp):
+        try:
+            ret = subprocess.call(["curl", "-q", "--fail", "--location", "--proto", "=https",
+                                   "--proto-redir", "=https", "-sS", "--max-time", "60",
+                                   "--max-filesize", str(max_bytes), "-o", tmp, url])
+        except OSError as exc:
+            raise Exception("Nie udało się pobrać danych przez HTTPS: %s" % str(error or exc))
+        if ret != 0:
+            raise Exception("Nie udało się pobrać danych przez HTTPS: %s" % str(error or ret))
+        with open(tmp, "rb") as handle:
+            data = handle.read(max_bytes + 1)
+        if len(data) > max_bytes:
+            raise ValueError("Pobrany plik przekracza limit rozmiaru.")
+        return data
+    finally:
+        if os.path.exists(tmp):
             os.unlink(tmp)
-    except Exception:
-        pass
-    raise Exception("Nie udało się pobrać danych: %s" % str(error or "brak wget/curl"))
 
 
 def fetch_json(url):
@@ -1822,36 +1828,55 @@ def sha256_file(path):
     return digest.hexdigest()
 
 
+def update_format():
+    for manager, extension in (("opkg", "ipk"), ("dpkg", "deb")):
+        for directory in os.environ.get("PATH", os.defpath).split(os.pathsep):
+            binary = os.path.join(directory, manager)
+            if directory and os.path.isfile(binary) and os.access(binary, os.X_OK):
+                return extension
+    raise Exception("Nie znaleziono opkg ani dpkg.")
+
+
 def download_update(manifest):
-    url = manifest.get("url") or manifest.get("ipk_url") or manifest.get("download_url")
-    if not url:
-        raise Exception("update.json nie zawiera adresu IPK.")
-    path = "/tmp/enigma2-plugin-extensions-ppchannelsync_%s_all.ipk" % manifest.get("version", "update")
-    with open(path, "wb") as handle:
-        handle.write(download_bytes(url))
-    expected = (manifest.get("sha256") or "").strip().lower()
-    if expected and sha256_file(path).lower() != expected:
-        raise Exception("Suma SHA256 pobranego IPK jest niepoprawna.")
+    extension = update_format()
+    url = manifest.get(extension + "_url")
+    if extension == "ipk":
+        url = url or manifest.get("url") or manifest.get("download_url")
+    base = UPDATE_MANIFEST_URL.rsplit("/", 1)[0] + "/packages/"
+    if not url or not url.startswith(base) or not re.match(
+            r"^enigma2-plugin-extensions-ppchannelsync_[0-9][0-9a-z.+~-]*_all\." + extension + r"\Z",
+            url[len(base):]):
+        raise ValueError("Błędny adres pakietu %s." % extension.upper())
+    key = "sha256" if extension == "ipk" else "deb_sha256"
+    expected = (manifest.get(key) or "").strip().lower()
+    if not re.match(r"^[0-9a-f]{64}\Z", expected):
+        raise ValueError("Brak prawidłowej sumy SHA256 w update.json.")
+    data = download_bytes(url, max_bytes=8 * 1024 * 1024)
+    if not data or hashlib.sha256(data).hexdigest() != expected:
+        raise ValueError("Suma SHA256 pobranego pakietu jest niepoprawna.")
+    fd, path = tempfile.mkstemp(prefix="ppchannelsync_", suffix="." + extension)
+    try:
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(data)
+    except Exception:
+        os.unlink(path)
+        raise
     return path
 
 
 def install_ipk(path):
-    commands = [
-        ["opkg", "install", "--force-reinstall", path],
-        ["dpkg", "-i", path],
-    ]
-    errors = []
-    for command in commands:
-        try:
-            proc = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-            out, err = proc.communicate()
-            if proc.returncode == 0:
-                atomic_write(UPDATE_INFO_PATH, (out + b"\n" + err).decode("utf-8", "ignore"))
-                return True
-            errors.append("%s: %s" % (" ".join(command), err.decode("utf-8", "ignore")))
-        except Exception as exc:
-            errors.append(str(exc))
-    raise Exception("Instalacja IPK nie powiodła się.\n" + "\n".join(errors))
+    if path.endswith(".ipk"):
+        command = ["opkg", "install", "--force-reinstall", path]
+    elif path.endswith(".deb"):
+        command = ["dpkg", "-i", path]
+    else:
+        raise ValueError("Nieznany format pakietu.")
+    proc = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    out, err = proc.communicate()
+    if proc.returncode:
+        raise Exception("Instalacja nie powiodła się. " + err.decode("utf-8", "ignore"))
+    atomic_write(UPDATE_INFO_PATH, (out + b"\n" + err).decode("utf-8", "ignore"))
+    return True
 
 
 def append_history(text):
@@ -2338,7 +2363,11 @@ class PPChannelSyncScreen(Screen):
             return
         try:
             path = download_update(manifest)
-            install_ipk(path)
+            try:
+                install_ipk(path)
+            finally:
+                if os.path.exists(path):
+                    os.unlink(path)
             self.popup("Aktualizacja została zainstalowana. Wykonaj restart GUI.")
         except Exception as exc:
             self.popup("Nie udało się zainstalować aktualizacji:\n%s" % str(exc), MessageBox.TYPE_ERROR)
@@ -2355,7 +2384,7 @@ def main(session, **kwargs):
 def Plugins(**kwargs):
     return [PluginDescriptor(
         name=PLUGIN_NAME,
-        description="PP Channel Sync 2.1.1 - zgodność z niestandardowymi bukietami",
+        description="PP Channel Sync 2.1.2 - zgodność z niestandardowymi bukietami",
         where=PluginDescriptor.WHERE_PLUGINMENU,
         icon="plugin.png",
         fnc=main,

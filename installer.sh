@@ -1,76 +1,46 @@
 #!/bin/sh
-set -u
+set -eu
 BASE="https://raw.githubusercontent.com/OliOli2013/PPChannelSync-Plugin/main"
-MANIFEST="/tmp/ppchannelsync_update.json"
-IPK="/tmp/enigma2-plugin-extensions-ppchannelsync_latest_all.ipk"
-STAMP="$(date +%s 2>/dev/null || echo 0)"
-
-echo "PP Channel Sync - installer"
-rm -f "$MANIFEST" "$IPK"
-
-fetch_file() {
-    SRC="$1"
-    DST="$2"
-    if command -v wget >/dev/null 2>&1; then
-        wget -q --no-check-certificate -O "$DST" "$SRC" && return 0
-    fi
-    if command -v curl >/dev/null 2>&1; then
-        curl -L -k -sS --max-time 90 -o "$DST" "$SRC" && return 0
-    fi
-    return 1
-}
-
-fetch_file "$BASE/update.json?ppcs=$STAMP" "$MANIFEST" || {
-    echo "Nie udało się pobrać update.json."
-    exit 1
-}
-
-URL="$(sed -n 's/.*"url"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$MANIFEST" | head -n 1)"
-[ -n "$URL" ] || URL="$(sed -n 's/.*"ipk_url"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$MANIFEST" | head -n 1)"
-SHA="$(sed -n 's/.*"sha256"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$MANIFEST" | head -n 1)"
-VERSION="$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$MANIFEST" | head -n 1)"
-[ -n "$VERSION" ] || VERSION="$(sed -n 's/.*"latest_version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$MANIFEST" | head -n 1)"
-
-if [ -z "$URL" ]; then
-    echo "Nie udało się odczytać adresu IPK."
-    exit 1
-fi
-
-fetch_file "$URL?ppcs=$STAMP" "$IPK" || {
-    echo "Nie udało się pobrać IPK."
-    exit 1
-}
-
-if [ ! -s "$IPK" ]; then
-    echo "Pobrana paczka IPK jest pusta."
-    exit 1
-fi
-
-if [ -n "$SHA" ] && command -v sha256sum >/dev/null 2>&1; then
-    ACTUAL="$(sha256sum "$IPK" | awk '{print $1}')"
-    if [ "$ACTUAL" != "$SHA" ]; then
-        echo "Błędna suma SHA256. Instalacja zatrzymana."
-        rm -f "$IPK"
-        exit 1
-    fi
-fi
-
-PLUGIN_DIR="/usr/lib/enigma2/python/Plugins/Extensions/PPChannelSync"
-rm -rf "$PLUGIN_DIR/__pycache__" 2>/dev/null || true
-rm -f "$PLUGIN_DIR"/*.pyc "$PLUGIN_DIR"/*.pyo 2>/dev/null || true
-
+DIR="$(mktemp -d /tmp/ppchannelsync.XXXXXX)"
+trap 'rm -rf "$DIR"' EXIT
+trap 'exit 1' INT TERM HUP
 if command -v opkg >/dev/null 2>&1; then
-    opkg install --force-reinstall --force-overwrite "$IPK" || exit 1
+    EXT=ipk
+    KEY=sha256
 elif command -v dpkg >/dev/null 2>&1; then
-    dpkg -i "$IPK" || exit 1
+    EXT=deb
+    KEY=deb_sha256
 else
-    echo "Brak menedżera opkg/dpkg."
+    echo "Nie znaleziono opkg ani dpkg." >&2
     exit 1
 fi
-
-rm -rf "$PLUGIN_DIR/__pycache__" 2>/dev/null || true
-rm -f "$PLUGIN_DIR"/*.pyc "$PLUGIN_DIR"/*.pyo 2>/dev/null || true
-sync 2>/dev/null || true
-rm -f "$MANIFEST" "$IPK"
-echo "Zainstalowano PP Channel Sync ${VERSION}. Wykonaj restart GUI."
-exit 0
+command -v sha256sum >/dev/null 2>&1 || { echo "Brak sha256sum." >&2; exit 1; }
+fetch_file() {
+    if command -v curl >/dev/null 2>&1; then
+        curl -q --fail --proto '=https' --proto-redir '=https' -LsS --max-time 90 -o "$2" "$1"
+    else
+        wget -q -O "$2" "$1"
+    fi
+}
+fetch_file "$BASE/update.json" "$DIR/update.json"
+field() {
+    sed -n 's/^[[:space:]]*"'"$1"'"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$DIR/update.json"
+}
+URL="$(field "$EXT"_url)"
+SHA="$(field "$KEY")"
+VERSION="$(field version)"
+case "$VERSION" in ''|*[!0-9a-z.+~-]*) exit 1 ;; esac
+[ "$URL" = "$BASE/packages/enigma2-plugin-extensions-ppchannelsync_""$VERSION""_all.$EXT" ] || exit 1
+echo "$SHA" | grep -Eq '^[0-9a-f]{64}$' || { echo "Brak prawidłowej sumy SHA-256." >&2; exit 1; }
+FILE="$DIR/ppchannelsync.$EXT"
+fetch_file "$URL" "$FILE"
+[ -s "$FILE" ] && [ "$(sha256sum "$FILE" | cut -d ' ' -f1)" = "$SHA" ] || {
+    echo "Błąd weryfikacji SHA-256 pakietu. Instalacja przerwana." >&2
+    exit 1
+}
+if [ "$EXT" = ipk ]; then
+    opkg install --force-reinstall "$FILE"
+else
+    dpkg -i "$FILE"
+fi
+echo "Zainstalowano PP Channel Sync $VERSION. Wykonaj restart GUI Enigma2."

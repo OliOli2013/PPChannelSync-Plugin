@@ -1,4 +1,4 @@
-# PP Channel Sync 2.1.1
+# PP Channel Sync 2.1.2
 
 **PP Channel Sync** to wtyczka Enigma2 służąca do bezpiecznej korekty parametrów kanałów satelitarnych oraz dopisywania pewnych nowych kanałów do istniejących bukietów użytkownika.
 
@@ -19,6 +19,12 @@ Kontakt: **aio-iptv@wp.pl**
 - natywna obsługa `lamedb /4/` i `lamedb5 /5/`;
 - pełna kopia bezpieczeństwa i automatyczny rollback po błędzie zapisu;
 - zgodność z Enigma2 Python 2.7 oraz Python 3.
+
+## Poprawki 2.1.2
+
+- Wtyczka i instalator wymagają połączenia HTTPS z weryfikacją certyfikatu oraz poprawnej sumy SHA-256 pakietu.
+- Na systemach z opkg instalowany jest plik IPK, a na systemach z dpkg plik DEB.
+- Aktualizator odrzuca błędne adresy i usuwa pliki tymczasowe po instalacji.
 
 ## Poprawki 2.1.1
 
@@ -41,7 +47,7 @@ W 2.0.x silnik był zbyt mocno ograniczony i nie wykonywał dwóch funkcji znany
 
 ## Instalacja
 
-[Pobierz IPK 2.1.1](https://raw.githubusercontent.com/OliOli2013/PPChannelSync-Plugin/main/packages/enigma2-plugin-extensions-ppchannelsync_2.1.1_all.ipk) do ręcznej instalacji przez OPKG albo skorzystaj z poniższego instalatora na tunerze.
+[Pobierz IPK 2.1.2](https://raw.githubusercontent.com/OliOli2013/PPChannelSync-Plugin/main/packages/enigma2-plugin-extensions-ppchannelsync_2.1.2_all.ipk) dla opkg lub [DEB 2.1.2](https://raw.githubusercontent.com/OliOli2013/PPChannelSync-Plugin/main/packages/enigma2-plugin-extensions-ppchannelsync_2.1.2_all.deb) dla dpkg. Instalator sam dobierze format pakietu.
 
 ```sh
 wget -q -O - https://raw.githubusercontent.com/OliOli2013/PPChannelSync-Plugin/main/installer.sh | /bin/sh

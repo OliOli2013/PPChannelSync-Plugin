@@ -40,19 +40,18 @@ def install_stubs():
 
 
 def lamedb4(service_count=6):
-    lines = ['eDVB services /4/', 'transponders', '82000000:1:1', '\ts 12345000:27500000:0:3:130:2:0', '/', 'services']
+    lines = ['eDVB services /4/', 'transponders', '00820000:1000:0001', '\ts 12345000:27500000:0:3:130:2:0', '/', 'services']
     for i in range(1, service_count + 1):
-        lines += ['%x:82000000:1:1:1:0:0' % i, 'Channel %d' % i, 'p:Provider']
+        lines += ['%x:00820000:1000:0001:1:0:0' % i, 'Channel %d' % i, 'p:Provider']
     lines += ['/', 'end', '']
     return '\n'.join(lines)
 
 
-def lamedb5(service_count=6):
-    lines = ['eDVB services /5/', 'transponders', 't:82000000:1:1', 's:12345000:27500000:0:3:130:2:0', '/', 'services']
+def lamedb5(service_count=105):
+    lines = ['eDVB services /5/', 't:00820000:1001:0001,s:11100000:27500000:0:3:130:2:0']
     for i in range(1, service_count + 1):
-        lines += ['s:1:0:1:%x:1:1:82000000:0:0:0:' % i, 'Channel %d' % i, 'p:Provider']
-    lines += ['/', 'end', '']
-    return '\n'.join(lines)
+        lines.append('s:%04x:00820000:1001:0001:19:0:0,"Channel %d",p:Test' % (i, i))
+    return '\n'.join(lines + [''])
 
 
 def write(path, data):
@@ -73,7 +72,9 @@ install_stubs()
 spec = importlib.util.spec_from_file_location('ppchannelsync_plugin', PLUGIN_PATH)
 p = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(p)
-check(p.PLUGIN_VERSION == '1.3.0', 'wrong plugin version')
+import json
+manifest = json.loads(read(os.path.join(ROOT, 'update.json')))
+check(p.PLUGIN_VERSION == manifest['version'] == manifest['latest_version'], 'wrong plugin version')
 
 root = tempfile.mkdtemp(prefix='ppcs_test_')
 try:
@@ -81,18 +82,20 @@ try:
     pkg = os.path.join(root, 'only_lamedb5')
     os.makedirs(pkg)
     write(os.path.join(pkg, 'lamedb5'), lamedb5())
-    db_path, db, rejected = p.choose_control_database(pkg)
+    db = p.choose_remote_database(pkg)
+    db_path = db["path"]
     check(os.path.basename(db_path) == 'lamedb5', 'lamedb5 was not selected')
-    check(len(db['services']) == 6 and len(db['transponders']) == 1, 'lamedb5 parsing failed')
+    check(len(db['services']) == 105 and len(db['transponders']) == 1, 'lamedb5 parsing failed')
 
     # 2. Invalid lamedb must fall back to valid lamedb5.
     pkg2 = os.path.join(root, 'mixed')
     os.makedirs(pkg2)
     write(os.path.join(pkg2, 'lamedb'), 'broken')
     write(os.path.join(pkg2, 'lamedb5'), lamedb5())
-    db_path, db, rejected = p.choose_control_database(pkg2)
+    db = p.choose_remote_database(pkg2)
+    db_path = db["path"]
     check(os.path.basename(db_path) == 'lamedb5', 'valid lamedb5 fallback failed')
-    check(rejected, 'invalid lamedb was not reported')
+    check(not p.parse_lamedb(os.path.join(pkg2, 'lamedb'))['valid'], 'invalid lamedb was not reported')
 
     # 3. Nested archive support.
     nested_root = os.path.join(root, 'nested')
@@ -101,9 +104,11 @@ try:
     with zipfile.ZipFile(nested_zip, 'w', zipfile.ZIP_DEFLATED) as z:
         z.writestr('deep/path/lamedb5', lamedb5())
         z.writestr('deep/path/userbouquet.test.tv', '#NAME Test\n')
-    extracted = p.try_extract_nested_archives(nested_root)
+    p.extract_archive(nested_zip, os.path.join(nested_root, 'unpacked'))
+    extracted = os.path.isfile(os.path.join(nested_root, 'unpacked', 'deep', 'path', 'lamedb5'))
     check(extracted, 'nested archive was not extracted')
-    db_path, db, rejected = p.choose_control_database(nested_root)
+    db = p.choose_remote_database(nested_root)
+    db_path = db["path"]
     check(db_path and os.path.basename(db_path) == 'lamedb5', 'nested lamedb5 not discovered')
 
     # 4. Archive traversal protection.
@@ -145,39 +150,65 @@ try:
     # 6. Never copy lamedb /4/ blindly into lamedb5 /5/.
     local = p.parse_lamedb(os.path.join(e2, 'lamedb'))
     before_l5 = read(os.path.join(e2, 'lamedb5'))
-    p.rebuild_lamedb(local, local, {}, {})
+    p.append_records_to_database(local, {}, {})
     check(read(os.path.join(e2, 'lamedb5')) == before_l5, 'lamedb5 was overwritten by lamedb4')
 
     # 7. Transaction rollback when bouquet writing fails after lamedb stage.
     original_lamedb = read(os.path.join(e2, 'lamedb'))
-    remote_file = os.path.join(root, 'remote_lamedb')
-    write(remote_file, lamedb4(7))
-    remote_db = p.parse_lamedb(remote_file)
-    plan = {
-        'local_db': p.parse_lamedb(os.path.join(e2, 'lamedb')),
-        'remote_db': remote_db,
-        'service_appends': {}, 'transponder_updates': {}, 'files': {},
-        'new_channels': {}, 'epg_type_aliases': [], 'skipped_dvbt_bouquets': [],
-        'skipped_dvbt_channels': 0,
-    }
-    old_write = p.write_bouquet_channel_changes
-    p.write_bouquet_channel_changes = lambda _plan: (_ for _ in ()).throw(Exception('simulated write failure'))
-    rolled_back = False
+    load_remote = p.load_remote_motor
+    p.load_remote_motor = lambda: {}
+    p.build_plan = lambda *_: {"databases": []}
+    def fail_write(_plan):
+        write(os.path.join(e2, 'lamedb'), 'changed')
+        write(os.path.join(e2, 'userbouquet.test.tv'), 'changed')
+        raise IOError('simulated write failure')
+    p.write_bouquet_changes = fail_write
     try:
-        p.apply_plan(plan, p.MODE_CORRECT)
+        p.execute_sync([130], p.MODE_SYNC)
     except Exception as exc:
-        rolled_back = 'automatycznie cofnięta' in str(exc)
-    finally:
-        p.write_bouquet_channel_changes = old_write
-    check(rolled_back, 'apply_plan did not report automatic rollback')
-    check(read(os.path.join(e2, 'lamedb')) == original_lamedb, 'transaction rollback did not restore lamedb')
+        check('cofnięta' in str(exc) and 'simulated write failure' in str(exc), str(exc))
+    else:
+        raise AssertionError('missing rollback')
+    check(read(os.path.join(e2, 'lamedb')) == original_lamedb, 'lamedb rollback failed')
+    check(read(os.path.join(e2, 'userbouquet.test.tv')) == b'#NAME Test\n', 'bouquet rollback failed')
 
-    # 8. Diagnostic file includes package inventory and rejected database info.
-    p.ERROR_PATH = os.path.join(root, 'error.txt')
-    p.write_package_error('Test', 'Test package', 'https://example.invalid', pkg2, 'test reason', rejected=['lamedb broken'])
-    error_text = read(p.ERROR_PATH).decode('utf-8')
-    check('lamedb5' in error_text and 'test reason' in error_text, 'diagnostic report incomplete')
+    # 8. Both diagnostic reasons must survive a failed fallback.
+    p.cleanup_workdir = lambda: None
+    def first():
+        raise IOError('primary failure')
+    def second():
+        raise IOError('secondary failure')
+    p.load_gioppygio_motor, p.load_ciefp_motor = first, second
+    try:
+        load_remote()
+    except Exception as exc:
+        check('primary failure' in str(exc) and 'secondary failure' in str(exc), str(exc))
+    else:
+        raise AssertionError('missing source diagnostics')
 
+    # 9. Offline package selection and integrity checks.
+    try:
+        p.download_bytes("http://example.invalid/")
+    except ValueError:
+        pass
+    else:
+        raise AssertionError('HTTP accepted')
+    for ext, key in [('ipk', 'sha256'), ('deb', 'deb_sha256')]:
+        p.update_format = lambda: ext
+        data = read(os.path.join(ROOT, 'packages', os.path.basename(manifest[ext + '_url'])))
+        p.download_bytes = lambda url, **kwargs: data if url == manifest[ext + '_url'] else b''
+        path = p.download_update(manifest)
+        check(path.endswith('.' + ext) and read(path) == data, 'wrong package')
+        os.unlink(path)
+        for bad in [None, 'xyz', '0' * 64]:
+            trial = manifest.copy()
+            trial[key] = bad
+            try:
+                p.download_update(trial)
+            except ValueError as exc:
+                check('SHA256' in str(exc), str(exc))
+            else:
+                raise AssertionError('checksum not enforced')
     print('ALL TESTS PASSED')
 finally:
     shutil.rmtree(root, ignore_errors=True)

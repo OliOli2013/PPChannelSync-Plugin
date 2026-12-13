@@ -88,7 +88,7 @@ stubs()
 spec = importlib.util.spec_from_file_location('ppcs211', PLUGIN)
 p = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(p)
-assert p.PLUGIN_VERSION == '2.1.1'
+assert p.PLUGIN_VERSION == '2.1.2'
 root = tempfile.mkdtemp(prefix='ppcs211_test_')
 try:
     e2 = os.path.join(root,'e2'); os.makedirs(e2)

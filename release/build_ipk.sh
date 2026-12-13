@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
-VERSION="2.1.1"
+VERSION="2.1.2"
 BUILD="$ROOT/release/build"
 CONTROL="$BUILD/control"
 DATA="$BUILD/data"
@@ -36,16 +36,20 @@ chmod 755 "$CONTROL/postinst"
 printf '2.0\n' > "$BUILD/debian-binary"
 (
   cd "$CONTROL"
-  tar --owner=0 --group=0 -cJf "$BUILD/control.tar.xz" control postinst
+  tar --format=gnu --sort=name --mtime=@0 --owner=0 --group=0 -cJf "$BUILD/control.tar.xz" control postinst
 )
 (
   cd "$DATA"
-  tar --owner=0 --group=0 -cJf "$BUILD/data.tar.xz" .
+  tar --format=gnu --sort=name --mtime=@0 --owner=0 --group=0 -cJf "$BUILD/data.tar.xz" .
 )
 rm -f "$OUT"
 (
   cd "$BUILD"
-  ar r "$OUT" debian-binary control.tar.xz data.tar.xz >/dev/null
+  ar rcD "$OUT" debian-binary control.tar.xz data.tar.xz >/dev/null
 )
 sha256sum "$OUT" | sed "s#  .*#  $(basename "$OUT")#" > "$OUT.sha256"
+DEB="$(echo "$OUT" | sed 's/\.ipk$/.deb/')"
+cp "$OUT" "$DEB"
+sha256sum "$DEB" | sed "s#  .*#  $(basename "$DEB")#" > "$DEB.sha256"
 echo "$OUT"
+echo "$DEB"
