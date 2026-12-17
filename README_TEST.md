@@ -1,4 +1,4 @@
-# Test PP Channel Sync 2.1.0
+# Test PP Channel Sync 2.1.2
 
 1. Zainstaluj IPK ręcznie i wykonaj restart GUI.
 2. Żółtym przyciskiem zaznacz co najmniej dwie używane satelity.

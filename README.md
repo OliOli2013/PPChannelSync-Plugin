@@ -1,8 +1,10 @@
 # PP Channel Sync 2.1.2
 
+[Wydanie 2.1.2 · 13.12.2026](https://aio-iptv-projekt.pages.dev/plugin-pp-channel-sync) · [Archiwum dokumentacji](docs/archive/README.md)
+
 **PP Channel Sync** to wtyczka Enigma2 służąca do bezpiecznej korekty parametrów kanałów satelitarnych oraz dopisywania pewnych nowych kanałów do istniejących bukietów użytkownika.
 
-Autor: **by Paweł Pawełek**  
+Autor **Paweł Pawełek**  
 Kontakt: **aio-iptv@wp.pl**
 
 ## Zasady działania
