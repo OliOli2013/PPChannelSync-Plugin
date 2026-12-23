@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.1.3 · 23.12.2026
+
+- Poprawiono obsługę pilota w menu głównym i wyborze satelitów na OpenPLi 10.
+- Wtyczka zachowuje wybrany wiersz po zmianie trybu i reaguje na zmianę zaznaczenia także bez funkcji setFont.
+- Odczyt i zapis lamedb /4/ uwzględnia wszystkie transpondery i ich separatory. W lamedb5 wtyczka poprawnie przelicza typy usług na referencje kanałów.
+- Instalator i aktualizator potwierdzają wersję i stan pakietu. IPK używa archiwów tar.gz zgodnie z narzędziem opkg-build w OpenPLi 10.
+
+## 2.1.2 · 13.12.2026
+
+- Aktualizacje wykorzystują HTTPS i sprawdzanie SHA-256. Instalator automatycznie wybiera IPK lub DEB.
+
 ## 2.1.1
 
 - naprawiono błąd występujący tylko na części list i obrazów Enigma2;

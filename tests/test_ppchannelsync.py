@@ -50,7 +50,7 @@ def lamedb4(service_count=6):
 def lamedb5(service_count=105):
     lines = ['eDVB services /5/', 't:00820000:1001:0001,s:11100000:27500000:0:3:130:2:0']
     for i in range(1, service_count + 1):
-        lines.append('s:%04x:00820000:1001:0001:19:0:0,"Channel %d",p:Test' % (i, i))
+        lines.append('s:%04x:00820000:1001:0001:25:0:0,"Channel %d",p:Test' % (i, i))
     return '\n'.join(lines + [''])
 
 
@@ -199,6 +199,28 @@ try:
         p.download_bytes = lambda url, **kwargs: data if url == manifest[ext + '_url'] else b''
         path = p.download_update(manifest)
         check(path.endswith('.' + ext) and read(path) == data, 'wrong package')
+        from unittest.mock import patch
+        p.UPDATE_INFO_PATH = os.path.join(root, "installer-log")
+        for status, version, success in [
+            ("install ok installed", manifest["version"], True),
+            ("install user installed", manifest["version"], True),
+            ("install ok unpacked", manifest["version"], False),
+            ("install ok installed", "0.1.0", False),
+        ]:
+            with patch.object(p.subprocess, "Popen") as process:
+                process.return_value.returncode = 0
+                process.return_value.communicate.side_effect = [
+                    (b"installation", b""),
+                    (("Status: %s\nVersion: %s\n" % (status, version)).encode(), b""),
+                ]
+                try:
+                    p.install_ipk(path, manifest["version"])
+                except Exception as exc:
+                    assert not success and "Nie potwierdzono" in str(exc), str(exc)
+                else:
+                    assert success
+                command = process.call_args_list[-1][0][0]
+                assert command == (["opkg", "status"] if ext == "ipk" else ["dpkg", "-s"]) + [p.PACKAGE_NAME]
         os.unlink(path)
         for bad in [None, 'xyz', '0' * 64]:
             trial = manifest.copy()

@@ -1,6 +1,7 @@
 #!/bin/sh
 set -eu
 BASE="https://raw.githubusercontent.com/OliOli2013/PPChannelSync-Plugin/main"
+PACKAGE=enigma2-plugin-extensions-ppchannelsync
 DIR="$(mktemp -d /tmp/ppchannelsync.XXXXXX)"
 trap 'rm -rf "$DIR"' EXIT
 trap 'exit 1' INT TERM HUP
@@ -18,8 +19,22 @@ command -v sha256sum >/dev/null 2>&1 || { echo "Brak sha256sum." >&2; exit 1; }
 fetch_file() {
     if command -v curl >/dev/null 2>&1; then
         curl -q --fail --proto '=https' --proto-redir '=https' -LsS --max-time 90 -o "$2" "$1"
+    elif command -v python3 >/dev/null 2>&1; then
+        python3 - "$1" "$2" <<'PYTHON'
+import ssl
+import sys
+from urllib.request import urlopen
+with urlopen(sys.argv[1], context=ssl.create_default_context(), timeout=90) as response:
+    if response.geturl() != sys.argv[1]:
+        raise ValueError("Unexpected redirect")
+    data = response.read(8 * 1024 * 1024 + 1)
+    if len(data) > 8 * 1024 * 1024:
+        raise ValueError("File too large")
+    with open(sys.argv[2], "wb") as target:
+        target.write(data)
+PYTHON
     else
-        wget -q -O "$2" "$1"
+        wget --max-redirect=0 -q -O "$2" "$1"
     fi
 }
 fetch_file "$BASE/update.json" "$DIR/update.json"
@@ -30,7 +45,7 @@ URL="$(field "$EXT"_url)"
 SHA="$(field "$KEY")"
 VERSION="$(field version)"
 case "$VERSION" in ''|*[!0-9a-z.+~-]*) exit 1 ;; esac
-[ "$URL" = "$BASE/packages/enigma2-plugin-extensions-ppchannelsync_""$VERSION""_all.$EXT" ] || exit 1
+[ "$URL" = "$BASE/packages/${PACKAGE}_${VERSION}_all.$EXT" ] || exit 1
 echo "$SHA" | grep -Eq '^[0-9a-f]{64}$' || { echo "Brak prawidłowej sumy SHA-256." >&2; exit 1; }
 FILE="$DIR/ppchannelsync.$EXT"
 fetch_file "$URL" "$FILE"
@@ -39,8 +54,15 @@ fetch_file "$URL" "$FILE"
     exit 1
 }
 if [ "$EXT" = ipk ]; then
-    opkg install --force-reinstall "$FILE"
+    opkg install "$FILE"
+    STATUS="$(opkg status "$PACKAGE")"
 else
     dpkg -i "$FILE"
+    STATUS="$(dpkg -s "$PACKAGE")"
+fi
+if ! printf '%s\n' "$STATUS" | grep -Eq '^Status:[[:space:]]+install[[:space:]]+(user|ok)[[:space:]]+installed[[:space:]]*$' ||
+   [ "$(printf '%s\n' "$STATUS" | sed -n 's/^Version:[[:space:]]*//p')" != "$VERSION" ]; then
+    echo "Nie potwierdzono instalacji PP Channel Sync $VERSION." >&2
+    exit 1
 fi
 echo "Zainstalowano PP Channel Sync $VERSION. Wykonaj restart GUI Enigma2."

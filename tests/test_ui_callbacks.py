@@ -14,7 +14,7 @@ for name in ['Plugins','Plugins.Plugin','Screens','Screens.Screen','Screens.Mess
 
 class PD(object):
     WHERE_PLUGINMENU = 1
-    def __init__(self,*a,**k): pass
+    def __init__(self, **kwargs): self.__dict__.update(kwargs)
 
 class Screen(dict):
     def __init__(self, session=None, *a, **k):
@@ -30,8 +30,8 @@ class MB(object):
     TYPE_INFO=0; TYPE_ERROR=1; TYPE_YESNO=2
 
 class DummyL(object):
-    def setFont(self,*a): pass
-    def setItemHeight(self,*a): pass
+    # OpenPLi eListboxPythonStringContent exposes no setFont.
+    def setItemHeight(self, height): self.height = height
 
 class Label(object):
     def __init__(self, text=''):
@@ -47,7 +47,8 @@ class MenuList(object):
         self.onSelectionChanged=[]
     def setList(self, values):
         self.list=list(values)
-    def getCurrentIndex(self):
+        self.index=0
+    def getSelectionIndex(self):
         return self.index
     def moveToIndex(self,index):
         self.index=index
@@ -57,7 +58,8 @@ class MenuList(object):
         self.index=min(max(0,len(self.list)-1),self.index+1)
 
 class ActionMap(object):
-    def __init__(self,*a,**k): pass
+    def __init__(self,contexts,actions,prio):
+        self.actions=actions
 
 modules['Plugins.Plugin'].PluginDescriptor=PD
 modules['Screens.Screen'].Screen=Screen
@@ -72,10 +74,52 @@ p=importlib.util.module_from_spec(spec)
 spec.loader.exec_module(p)
 
 class Session(object):
-    def open(self,*a,**k): pass
+    def open(self,screen,*args,**kwargs):
+        self.opened = screen(self, *args, **kwargs)
     def openWithCallback(self,*a,**k): pass
 
-selector=p.SatelliteSelectScreen(Session(),[130,192],[130])
+session = Session()
+p.load_settings = lambda: {"mode": p.MODE_SYNC, "positions": [130]}
+p.detect_positions = lambda: [130, 192, 235]
+saved = []
+p.save_settings = lambda mode, positions: saved.append((mode, list(positions)))
+descriptor, = p.Plugins(path=os.path.dirname(PLUGIN))
+assert descriptor.where == PD.WHERE_PLUGINMENU and p.PLUGIN_VERSION in descriptor.description
+descriptor.fnc(session=session)
+main = session.opened
+assert isinstance(main, p.PPChannelSyncScreen)
+assert not saved
+menu = main["menu"]
+assert menu.l.height == 38 and menu.onSelectionChanged == [main.update_info]
+keys = main["actions"].actions
+keys["down"]()
+assert main.current()[0] == "mode" and main["side_info"].text == main.current()[2]
+keys["ok"]()
+assert saved == [(p.MODE_REPORT, [130])] and main.current()[0] == "mode"
+keys["down"]()
+calls = []
+main.run_report = lambda: calls.append("report")
+main.select_satellites = lambda: calls.append("satellites")
+keys["ok"]()
+assert calls == ["report"]
+menu.moveToIndex(-1)
+keys["ok"]()
+assert calls == ["report"]
+assert p.menu_index(types.SimpleNamespace(getCurrentIndex=lambda: 4)) == 4
+assert p.menu_index(types.SimpleNamespace(getSelectedIndex=lambda: 5)) == 5
+assert p.menu_index(types.SimpleNamespace(l=types.SimpleNamespace(getCurrentSelectionIndex=lambda: 6))) == 6
+assert p.menu_index(object()) == -1
+
+selector=p.SatelliteSelectScreen(Session(),[130,192,235],[130])
+assert selector["menu"].l.height == 43
+keys = selector["actions"].actions
+keys["down"]()
+keys["down"]()
+keys["ok"]()
+assert selector.selected == {130,235} and selector.current_index() == 2
+keys["up"]()
+keys["ok"]()
+assert selector.selected == {130,192,235}
 selector.cancel()
 assert selector.closed_with == (None,), selector.closed_with
 selector=p.SatelliteSelectScreen(Session(),[130,192],[130])

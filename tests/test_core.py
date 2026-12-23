@@ -45,7 +45,7 @@ def local_lamedb5():
 # local
 t:00820000:1000:0001,s:11000000:27500000:0:3:130:2:0
 t:00c00000:2000:0001,s:12000000:27500000:0:3:192:2:0
-s:0100:00820000:1000:0001:19:0:0,"Kanał A",p:Test
+s:0100:00820000:1000:0001:25:0:0,"Kanał A",p:Test
 s:0200:00c00000:2000:0001:1:0:0,"Kanał B",p:Test
 '''
 
@@ -55,9 +55,11 @@ def local_lamedb4():
 transponders
 00820000:1000:0001
 \ts 11000000:27500000:0:3:130:2:0
+/
 00c00000:2000:0001
 \ts 12000000:27500000:0:3:192:2:0
 /
+end
 services
 0100:00820000:1000:0001:25:0:0
 Kanał A
@@ -65,7 +67,6 @@ p:Test
 0200:00c00000:2000:0001:1:0:0
 Kanał B
 p:Test
-/
 end
 '''
 
@@ -77,7 +78,7 @@ t:00820000:1001:0001,s:11100000:27500000:0:3:130:2:0
 t:00820000:1002:0001,s:11200000:27500000:0:3:130:2:0
 t:00c00000:2001:0001,s:12100000:27500000:0:3:192:2:0
 t:00c00000:2002:0001,s:12200000:27500000:0:3:192:2:0
-s:0101:00820000:1001:0001:19:0:0,"Kanał A",p:Test
+s:0101:00820000:1001:0001:25:0:0,"Kanał A",p:Test
 s:0102:00820000:1002:0001:1:0:0,"Nowy 13E",p:Test
 s:0201:00c00000:2001:0001:1:0:0,"Kanał B",p:Test
 s:0202:00c00000:2002:0001:1:0:0,"Nowy 19E",p:Test
@@ -88,7 +89,6 @@ stubs()
 spec = importlib.util.spec_from_file_location('ppcs211', PLUGIN)
 p = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(p)
-assert p.PLUGIN_VERSION == '2.1.2'
 root = tempfile.mkdtemp(prefix='ppcs211_test_')
 try:
     e2 = os.path.join(root,'e2'); os.makedirs(e2)
@@ -187,9 +187,27 @@ try:
     assert ('1','102','1002','1','820000') in check5['services']
     assert ('1','202','2002','1','c00000') in check5['services']
     raw='\n'.join(check5['services'][('19','101','1001','1','820000')]['raw'])
-    assert ':19:' in raw and ':25:' not in raw
+    assert ':25:' in raw and ':19:' not in raw
     check4=p.parse_lamedb(os.path.join(e2,'lamedb'))
     assert ('19','101','1001','1','820000') in check4['services']
+
+    assert len(check4["transponders"]) == 6
+    section = check4["lines"][2:check4["trans_insert"]]
+    assert check4["lines"][check4["trans_insert"]:check4["trans_insert"] + 2] == ["end", "services"]
+    assert len(section) == 18 and section[2::3] == ["/"] * 6
+    assert all(line.startswith("\ts ") for line in section[1::3])
+    assert len(check4["services"]) == len(check5["services"]) == 6
+    for decimal, ref in [(25, "19"), (31, "1f"), (211, "d3"), (19, "13")]:
+        record = p.parse_service_line_v5('s:1:820000:1001:1:%d:0:0,"Channel",p:P' % decimal)
+        key = record["key"]
+        assert key[0] == ref
+        for fmt in (4, 5):
+            out = p.service_line_for_db(key, record, fmt)[0]
+            assert (":%d:0:0" % decimal) in out
+    assert p.transponder_orbit(None, ["\ts 123:456:0:3:-80:2:0"]) == 3520
+    named_end=os.path.join(root, "named_end")
+    write(named_end, local_lamedb4().replace("Kanał A", "End"))
+    assert len(p.parse_lamedb(named_end)["services"]) == 2
 
     # Repeated run must refresh one owned block, not duplicate channels/markers.
     plan2=p.build_plan([130,192],remote)

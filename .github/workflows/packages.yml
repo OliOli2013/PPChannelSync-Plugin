@@ -16,24 +16,31 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-python@v5
         with:
-          python-version: '3.13'
+          python-version: '3.12'
       - name: Run regression checks and prepare verified files
         shell: bash
         run: |
           set -euo pipefail
           export PYTHONDONTWRITEBYTECODE=1
           mkdir -p "$RUNNER_TEMP/verified"
+          version=$(jq -er '.version | select(test("^[0-9]+[.][0-9]+[.][0-9]+$"))' update.json)
+          test "$version" = "$(jq -er .tag release-info.json)"
+          package="enigma2-plugin-extensions-ppchannelsync_${version}_all"
           sh -n installer.sh
+          sh -n install_test.sh
           for test in tests/test*.py; do python3 "$test"; done
           sh tests/test_installer.sh
-          (cd packages && sha256sum -c *2.1.2_all.*.sha256)
-          test "$(dpkg-deb -f packages/*_2.1.2_all.deb Version)" = "$(jq -r .version update.json)"
-          cp packages/*_2.1.2_all.{ipk,deb} "$RUNNER_TEMP/verified/"
+          (cd packages && sha256sum -c "$package".{ipk,deb}.sha256)
+          cp "packages/$package".{ipk,deb} "$RUNNER_TEMP/verified/"
           sh release/build_ipk.sh
           for kind in ipk deb; do
             mkdir -p "$RUNNER_TEMP/rebuilt/$kind" "$RUNNER_TEMP/committed/$kind"
-            dpkg-deb -R packages/*_2.1.2_all.$kind "$RUNNER_TEMP/rebuilt/$kind"
-            dpkg-deb -R "$RUNNER_TEMP/verified/"*.$kind "$RUNNER_TEMP/committed/$kind"
+            original="$RUNNER_TEMP/verified/$package.$kind"
+            test "$(dpkg-deb -f "$original" Version)" = "$version"
+            test "$(dpkg-deb -f "$original" Architecture)" = all
+            dpkg-deb -R "packages/$package.$kind" "$RUNNER_TEMP/rebuilt/$kind"
+            dpkg-deb -R "$original" "$RUNNER_TEMP/committed/$kind"
+            test -x "$RUNNER_TEMP/committed/$kind/DEBIAN/postinst"
             diff -r "$RUNNER_TEMP/committed/$kind" "$RUNNER_TEMP/rebuilt/$kind"
           done
           cp update.json "$RUNNER_TEMP/verified/"

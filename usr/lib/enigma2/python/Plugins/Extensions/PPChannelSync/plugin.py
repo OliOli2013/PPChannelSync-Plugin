@@ -34,7 +34,8 @@ from Components.ActionMap import ActionMap
 from Components.Label import Label
 from Components.MenuList import MenuList
 
-PLUGIN_VERSION = "2.1.2"
+PLUGIN_VERSION = "2.1.3"
+PACKAGE_NAME = "enigma2-plugin-extensions-ppchannelsync"
 PLUGIN_NAME = "PP Channel Sync"
 AUTHOR = "by Paweł Pawełek"
 CONTACT = "aio-iptv@wp.pl"
@@ -202,7 +203,7 @@ def is_hex(value):
     return bool(re.match(r"^[0-9a-fA-F]+$", str(value or "")))
 
 
-def lamedb4_type_to_ref(value):
+def lamedb_type_to_ref(value):
     raw = str(value or "0").strip().lower()
     try:
         if re.match(r"^[0-9]+$", raw):
@@ -212,7 +213,7 @@ def lamedb4_type_to_ref(value):
         return norm_hex(raw)
 
 
-def ref_type_to_lamedb4(value):
+def ref_type_to_lamedb(value):
     try:
         return str(int(norm_hex(value), 16))
     except Exception:
@@ -346,8 +347,8 @@ def parse_service_line_v5(line):
     parts = head.split(":")
     if len(parts) < 8 or not all(is_hex(x) for x in parts[1:6]):
         return None
-    # In lamedb /5/ service_type is already hexadecimal. Do not convert it as decimal.
-    key = make_key(parts[5], parts[1], parts[3], parts[4], parts[2])
+    # eDVBDB reads the type with %d in both databases. Bouquet refs use hex.
+    key = make_key(lamedb_type_to_ref(parts[5]), parts[1], parts[3], parts[4], parts[2])
     name = ""
     provider = ""
     match = re.match(r'^"((?:[^"\\]|\\.)*)"(?:,(.*))?$', tail)
@@ -379,7 +380,7 @@ def parse_service_head_v4(line):
         return None
     if not all(is_hex(x) for x in parts[:5]):
         return None
-    key = make_key(lamedb4_type_to_ref(parts[4]), parts[0], parts[2], parts[3], parts[1])
+    key = make_key(lamedb_type_to_ref(parts[4]), parts[0], parts[2], parts[3], parts[1])
     return key
 
 
@@ -400,6 +401,8 @@ def transponder_orbit(tkey, block):
         if len(parts) >= 5:
             try:
                 pos = int(parts[4])
+                if -1800 <= pos < 0:
+                    return 3600 + pos
                 if 0 < pos <= 3600:
                     return pos
             except Exception:
@@ -448,59 +451,50 @@ def parse_lamedb(path):
             result["valid"] = True
     else:
         result["format"] = 4
-        trans_start = trans_end = serv_start = serv_end = None
+        # In /4/ a slash terminates one transponder. "end" closes the section.
+        trans_start = trans_end = serv_start = None
         for idx, line in enumerate(lines):
             low = line.strip().lower()
             if low == "transponders" and trans_start is None:
                 trans_start = idx + 1
-            elif trans_start is not None and trans_end is None and line.strip() == "/":
-                trans_end = idx
-            elif low == "services" and serv_start is None:
+            elif trans_start is not None and low == "services":
+                marker = lines[idx - 1].strip().lower()
+                if marker == "end":
+                    trans_end = idx - 1
+                elif marker == "/":  # older lists without the section terminator
+                    trans_end = idx
                 serv_start = idx + 1
-            elif serv_start is not None and serv_end is None and line.strip().lower() in ("/", "end"):
-                serv_end = idx
                 break
-        if None not in (trans_start, trans_end, serv_start, serv_end):
+        if trans_end is not None:
             current = None
-            block = []
             for line in lines[trans_start:trans_end]:
                 raw = line.strip()
                 parts = raw.split(":")
-                new_key = None
                 if len(parts) == 3 and all(is_hex(x) for x in parts):
-                    new_key = (norm_hex(parts[0]), norm_hex(parts[1]), norm_hex(parts[2]))
-                if new_key:
-                    if current is not None:
-                        result["transponders"][current] = {"tkey": current, "raw": list(block)}
-                    current = new_key
-                    block = [line]
-                elif current is not None:
-                    block.append(line)
-            if current is not None:
-                result["transponders"][current] = {"tkey": current, "raw": list(block)}
+                    current = tuple(norm_hex(x) for x in parts)
+                    result["transponders"][current] = {"tkey": current, "raw": [line]}
+                elif raw == "/":
+                    current = None
+                elif current is not None and raw:
+                    result["transponders"][current]["raw"].append(line)
 
-            current_key = None
-            current_block = []
-            for line in lines[serv_start:serv_end]:
-                new_key = parse_service_head_v4(line)
-                if new_key:
-                    if current_key is not None:
-                        record = service_record_v4(current_key, current_block)
-                        result["services"][current_key] = record
-                        if usable_name(record["name"]):
-                            result["names"][current_key] = record["name"]
-                    current_key = new_key
-                    current_block = [line]
-                elif current_key is not None:
-                    current_block.append(line)
-            if current_key is not None:
-                record = service_record_v4(current_key, current_block)
-                result["services"][current_key] = record
+            # Read service triples, so a channel called "End" is not a marker.
+            idx = serv_start
+            while idx < len(lines):
+                if lines[idx].strip().lower() in ("/", "end"):
+                    result["trans_insert"] = trans_end
+                    result["service_insert"] = idx
+                    result["valid"] = bool(result["transponders"] and result["services"])
+                    break
+                key = parse_service_head_v4(lines[idx])
+                if key is None:
+                    idx += 1
+                    continue
+                record = service_record_v4(key, lines[idx:idx + 3])
+                result["services"][key] = record
                 if usable_name(record["name"]):
-                    result["names"][current_key] = record["name"]
-            result["trans_insert"] = trans_end
-            result["service_insert"] = serv_end
-            result["valid"] = bool(result["transponders"] and result["services"])
+                    result["names"][key] = record["name"]
+                idx += 3
 
     for key in result["services"].keys():
         tkey = key_tkey(key)
@@ -1283,10 +1277,10 @@ def service_line_for_db(target_key, source_record, target_format):
         if provider:
             tail += ",p:%s" % provider
         return ["s:%s:%s:%s:%s:%s:%s:%s,%s" % (
-            target_key[1], target_key[4], target_key[2], target_key[3], target_key[0], service_number, source_id, tail
+            target_key[1], target_key[4], target_key[2], target_key[3], ref_type_to_lamedb(target_key[0]), service_number, source_id, tail
         )]
     first = "%s:%s:%s:%s:%s:0:0" % (
-        target_key[1], target_key[4], target_key[2], target_key[3], ref_type_to_lamedb4(target_key[0])
+        target_key[1], target_key[4], target_key[2], target_key[3], ref_type_to_lamedb(target_key[0])
     )
     lines = [first, name]
     if provider:
@@ -1331,7 +1325,7 @@ def transponder_lines_for_db(target_tkey, source_trans, target_format):
             if len(value) > 2 and value[1] == ":":
                 value = value[0] + " " + value[2:]
             result.append("\t" + value)
-    return result if len(result) > 1 else []
+    return result + ["/"] if len(result) > 1 else []
 
 
 def append_records_to_database(db, service_additions, trans_additions):
@@ -1843,9 +1837,9 @@ def download_update(manifest):
     if extension == "ipk":
         url = url or manifest.get("url") or manifest.get("download_url")
     base = UPDATE_MANIFEST_URL.rsplit("/", 1)[0] + "/packages/"
-    if not url or not url.startswith(base) or not re.match(
-            r"^enigma2-plugin-extensions-ppchannelsync_[0-9][0-9a-z.+~-]*_all\." + extension + r"\Z",
-            url[len(base):]):
+    version = manifest.get("version") or manifest.get("latest_version") or ""
+    if (not re.match(r"^[0-9][0-9a-z.+~-]*\Z", version)
+            or url != "%s%s_%s_all.%s" % (base, PACKAGE_NAME, version, extension)):
         raise ValueError("Błędny adres pakietu %s." % extension.upper())
     key = "sha256" if extension == "ipk" else "deb_sha256"
     expected = (manifest.get(key) or "").strip().lower()
@@ -1864,18 +1858,28 @@ def download_update(manifest):
     return path
 
 
-def install_ipk(path):
+def install_ipk(path, version):
     if path.endswith(".ipk"):
-        command = ["opkg", "install", "--force-reinstall", path]
+        command = ["opkg", "install", path]
+        status_command = ["opkg", "status", PACKAGE_NAME]
     elif path.endswith(".deb"):
         command = ["dpkg", "-i", path]
+        status_command = ["dpkg", "-s", PACKAGE_NAME]
     else:
         raise ValueError("Nieznany format pakietu.")
-    proc = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-    out, err = proc.communicate()
-    if proc.returncode:
-        raise Exception("Instalacja nie powiodła się. " + err.decode("utf-8", "ignore"))
-    atomic_write(UPDATE_INFO_PATH, (out + b"\n" + err).decode("utf-8", "ignore"))
+    log = []
+    for args in (command, status_command):
+        proc = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        out, err = proc.communicate()
+        log.append((out + b"\n" + err).decode("utf-8", "ignore"))
+        atomic_write(UPDATE_INFO_PATH, "\n".join(log))
+        if proc.returncode:
+            raise Exception("Instalacja nie powiodła się. " + log[-1][-500:])
+    status = out.decode("utf-8", "ignore").splitlines()
+    if not (any(line.split() in (["Status:", "install", "user", "installed"],
+                                 ["Status:", "install", "ok", "installed"]) for line in status)
+            and any(line.split() == ["Version:", version] for line in status)):
+        raise Exception("Nie potwierdzono instalacji wersji %s. Sprawdź %s." % (version, UPDATE_INFO_PATH))
     return True
 
 
@@ -1952,6 +1956,34 @@ def create_support_zip(selected_positions=None):
     return SUPPORT_ZIP_PATH
 
 
+def menu_index(menu):
+    # OpenPLi MenuList exposes getSelectionIndex, other images use getCurrentIndex.
+    for obj, name in ((menu, "getSelectionIndex"), (menu, "getSelectedIndex"),
+                      (menu, "getCurrentIndex"), (getattr(menu, "l", None), "getCurrentSelectionIndex")):
+        getter = getattr(obj, name, None)
+        if callable(getter):
+            try:
+                return int(getter())
+            except (TypeError, ValueError, AttributeError, RuntimeError):
+                continue
+    return -1  # Never dispatch an action on a guessed row.
+
+
+def configure_menu(menu, font_size, height, callback=None):
+    if callback is not None and hasattr(menu, "onSelectionChanged"):
+        menu.onSelectionChanged.append(callback)
+    content = getattr(menu, "l", None)
+    if hasattr(content, "setItemHeight"):
+        content.setItemHeight(height)
+    # eListboxPythonStringContent in OpenPLi has no indexed setFont.
+    if hasattr(content, "setFont"):
+        try:
+            from enigma import gFont
+            content.setFont(0, gFont("Regular", font_size))
+        except (ImportError, TypeError, AttributeError, RuntimeError):
+            pass
+
+
 class SatelliteSelectScreen(Screen):
     skin = """
     <screen name="SatelliteSelectScreen" position="center,center" size="1050,650" title="PP Channel Sync - satelity">
@@ -1980,13 +2012,10 @@ class SatelliteSelectScreen(Screen):
         self["key_red"] = Label(_("Anuluj"))
         self["key_green"] = Label(_("Zapisz"))
         self["menu"] = MenuList([])
-        try:
-            from enigma import gFont
-            self["menu"].l.setFont(0, gFont("Regular", 28))
-            self["menu"].l.setItemHeight(43)
-        except Exception:
-            pass
-        self["actions"] = ActionMap(["OkCancelActions", "ColorActions"], {
+        configure_menu(self["menu"], 28, 43)
+        self["actions"] = ActionMap(["OkCancelActions", "ColorActions", "DirectionActions"], {
+            "up": self["menu"].up,
+            "down": self["menu"].down,
             "ok": self.toggle,
             "cancel": self.cancel,
             "red": self.cancel,
@@ -1998,10 +2027,7 @@ class SatelliteSelectScreen(Screen):
         self["menu"].setList(["[%s]  %s" % ("X" if pos in self.selected else " ", orbital_label(pos)) for pos in self.positions])
 
     def current_index(self):
-        try:
-            return self["menu"].getCurrentIndex()
-        except Exception:
-            return 0
+        return menu_index(self["menu"])
 
     def toggle(self):
         idx = self.current_index()
@@ -2088,13 +2114,7 @@ class PPChannelSyncScreen(Screen):
         self["key_yellow"] = Label("Żółty: satelity")
         self["key_blue"] = Label("Niebieski: przywróć")
         self["menu"] = MenuList([])
-        try:
-            from enigma import gFont
-            self["menu"].l.setFont(0, gFont("Regular", 25))
-            self["menu"].l.setItemHeight(38)
-            self["menu"].onSelectionChanged.append(self.update_info)
-        except Exception:
-            pass
+        configure_menu(self["menu"], 25, 38, self.update_info)
         self["actions"] = ActionMap(["OkCancelActions", "ColorActions", "DirectionActions", "MenuActions"], {
             "ok": self.ok,
             "cancel": self.close,
@@ -2108,7 +2128,7 @@ class PPChannelSyncScreen(Screen):
             "up": self.up,
             "down": self.down,
         }, -1)
-        self.refresh()
+        self.refresh(persist=False)
 
     def menu_data(self):
         sats = ", ".join([orbital_label(x) for x in sorted(self.positions)]) if self.positions else "brak"
@@ -2124,15 +2144,22 @@ class PPChannelSyncScreen(Screen):
             ("restore", _("Przywróć ostatnią kopię"), "Przywraca ostatnią kompletną kopię wykonaną przez PP Channel Sync."),
             ("diagnostics", _("Diagnostyka systemu"), "Sprawdza wykryte satelity, format bazy kanałów, liczbę usług i bukietów bez zmieniania listy."),
             ("support", _("Przygotuj raport do wysłania"), "Tworzy archiwum ZIP z raportami i diagnostyką w /tmp/ppchannelsync_support.zip."),
-            ("update", _("Aktualizuj wtyczkę z GitHub"), "Sprawdza update.json, pobiera IPK, kontroluje SHA256 i instaluje nowszą wersję."),
+            ("update", _("Aktualizuj wtyczkę z GitHub"), "Sprawdza update.json, pobiera IPK lub DEB, kontroluje SHA256 i instaluje nowszą wersję."),
             ("info", _("Informacje"), "Bezpieczny rdzeń wielosatelitarny: dopisywanie pewnych nowych kanałów bez zmiany kolejności, brak automatycznego usuwania, kopia i rollback."),
         ]
 
-    def refresh(self):
+    def refresh(self, persist=True):
+        idx = self.current_index() if hasattr(self, "_items") else -1
         self._items = self.menu_data()
         self["menu"].setList([x[1] for x in self._items])
+        if 0 <= idx < len(self._items) and self.current_index() != idx:
+            self["menu"].moveToIndex(idx)
         self.update_info()
-        save_settings(self.mode, self.positions)
+        if persist:
+            try:
+                save_settings(self.mode, self.positions)
+            except (IOError, OSError) as exc:
+                self.popup("Nie udało się zapisać ustawień:\n%s" % exc, MessageBox.TYPE_ERROR)
 
     def up(self):
         try:
@@ -2149,15 +2176,12 @@ class PPChannelSyncScreen(Screen):
         self.update_info()
 
     def current_index(self):
-        try:
-            return self["menu"].getCurrentIndex()
-        except Exception:
-            return 0
+        return menu_index(self["menu"])
 
     def current(self):
         idx = self.current_index()
         if idx < 0 or idx >= len(self._items):
-            return self._items[0]
+            return ("", "", "")
         return self._items[idx]
 
     def update_info(self):
@@ -2364,7 +2388,7 @@ class PPChannelSyncScreen(Screen):
         try:
             path = download_update(manifest)
             try:
-                install_ipk(path)
+                install_ipk(path, manifest.get("version") or manifest.get("latest_version"))
             finally:
                 if os.path.exists(path):
                     os.unlink(path)
@@ -2384,7 +2408,7 @@ def main(session, **kwargs):
 def Plugins(**kwargs):
     return [PluginDescriptor(
         name=PLUGIN_NAME,
-        description="PP Channel Sync 2.1.2 - zgodność z niestandardowymi bukietami",
+        description="PP Channel Sync %s - synchronizacja kanałów satelitarnych" % PLUGIN_VERSION,
         where=PluginDescriptor.WHERE_PLUGINMENU,
         icon="plugin.png",
         fnc=main,

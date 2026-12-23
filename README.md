@@ -1,6 +1,6 @@
-# PP Channel Sync 2.1.2
+# PP Channel Sync 2.1.3
 
-[Wydanie 2.1.2 · 13.12.2026](https://aio-iptv-projekt.pages.dev/plugin-pp-channel-sync) · [Archiwum dokumentacji](docs/archive/README.md)
+[Wydanie 2.1.3 · 23.12.2026](https://aio-iptv-projekt.pages.dev/plugin-pp-channel-sync) · [Archiwum dokumentacji](docs/archive/README.md)
 
 **PP Channel Sync** to wtyczka Enigma2 służąca do bezpiecznej korekty parametrów kanałów satelitarnych oraz dopisywania pewnych nowych kanałów do istniejących bukietów użytkownika.
 
@@ -21,6 +21,14 @@ Kontakt: **aio-iptv@wp.pl**
 - natywna obsługa `lamedb /4/` i `lamedb5 /5/`;
 - pełna kopia bezpieczeństwa i automatyczny rollback po błędzie zapisu;
 - zgodność z Enigma2 Python 2.7 oraz Python 3.
+
+## OpenPLi 10 w wersji 2.1.3
+
+Na ekranie głównym przycisk OK uruchamia podświetloną funkcję. W wyborze satelitów przełącza zaznaczenie przy bieżącej pozycji. Po zmianie trybu kursor pozostaje na tym samym wierszu. Samo otwarcie wtyczki nie zapisuje ustawień.
+
+Synchronizacja czyta wszystkie transpondery z list w formacie /4/ i zachowuje separator po każdym nowym wpisie. Typ usługi jest zapisany dziesiętnie w obu bazach Enigma2. Przykładowo typ 25 w bazie odpowiada polu 19 w referencji kanału.
+
+[Instrukcja testu po aktualizacji](README_TEST.md)
 
 ## Poprawki 2.1.2
 
@@ -49,13 +57,18 @@ W 2.0.x silnik był zbyt mocno ograniczony i nie wykonywał dwóch funkcji znany
 
 ## Instalacja
 
-[Pobierz IPK 2.1.2](https://raw.githubusercontent.com/OliOli2013/PPChannelSync-Plugin/main/packages/enigma2-plugin-extensions-ppchannelsync_2.1.2_all.ipk) dla opkg lub [DEB 2.1.2](https://raw.githubusercontent.com/OliOli2013/PPChannelSync-Plugin/main/packages/enigma2-plugin-extensions-ppchannelsync_2.1.2_all.deb) dla dpkg. Instalator sam dobierze format pakietu.
+Na OpenPLi 10 pobierz [pakiet IPK 2.1.3](packages/enigma2-plugin-extensions-ppchannelsync_2.1.3_all.ipk) i [sumę SHA-256](packages/enigma2-plugin-extensions-ppchannelsync_2.1.3_all.ipk.sha256). Skopiuj oba pliki do katalogu /tmp tunera i uruchom w terminalu
 
 ```sh
-wget -q -O - https://raw.githubusercontent.com/OliOli2013/PPChannelSync-Plugin/main/installer.sh | /bin/sh
+cd /tmp &&
+sha256sum -c enigma2-plugin-extensions-ppchannelsync_2.1.3_all.ipk.sha256 &&
+opkg install /tmp/enigma2-plugin-extensions-ppchannelsync_2.1.3_all.ipk &&
+opkg status enigma2-plugin-extensions-ppchannelsync
 ```
 
-Po instalacji wykonaj restart GUI Enigma2.
+W wyniku sprawdź wersję 2.1.3 i stan „install user installed” lub „install ok installed”. Dla obrazów z dpkg dostępny jest [pakiet DEB](packages/enigma2-plugin-extensions-ppchannelsync_2.1.3_all.deb) wraz z [sumą SHA-256](packages/enigma2-plugin-extensions-ppchannelsync_2.1.3_all.deb.sha256).
+
+Możesz też pobrać [installer.sh](installer.sh) do /tmp i wykonać polecenie „sh /tmp/installer.sh”. Skrypt dobiera format, sprawdza pobraną paczkę i potwierdza stan instalacji. Po powodzeniu uruchom ponownie GUI Enigma2.
 
 ## Raporty
 

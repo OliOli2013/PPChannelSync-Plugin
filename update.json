@@ -1,26 +1,26 @@
 {
   "name": "PP Channel Sync",
-  "version": "2.1.2",
-  "latest_version": "2.1.2",
-  "date": "2026-12-13",
-  "url": "https://raw.githubusercontent.com/OliOli2013/PPChannelSync-Plugin/main/packages/enigma2-plugin-extensions-ppchannelsync_2.1.2_all.ipk",
-  "ipk_url": "https://raw.githubusercontent.com/OliOli2013/PPChannelSync-Plugin/main/packages/enigma2-plugin-extensions-ppchannelsync_2.1.2_all.ipk",
-  "package_url": "https://raw.githubusercontent.com/OliOli2013/PPChannelSync-Plugin/main/packages/enigma2-plugin-extensions-ppchannelsync_2.1.2_all.ipk",
-  "download_url": "https://raw.githubusercontent.com/OliOli2013/PPChannelSync-Plugin/main/packages/enigma2-plugin-extensions-ppchannelsync_2.1.2_all.ipk",
-  "sha256": "c935dc48957d060b5cbc2c7bc4a4d7a7e07821d94464ffb6e84ed27621443ef0",
-  "size": 28504,
-  "description": "Weryfikacja pobieranych aktualizacji oraz automatyczny wybór IPK lub DEB.",
+  "version": "2.1.3",
+  "latest_version": "2.1.3",
+  "date": "2026-12-23",
+  "url": "https://raw.githubusercontent.com/OliOli2013/PPChannelSync-Plugin/main/packages/enigma2-plugin-extensions-ppchannelsync_2.1.3_all.ipk",
+  "ipk_url": "https://raw.githubusercontent.com/OliOli2013/PPChannelSync-Plugin/main/packages/enigma2-plugin-extensions-ppchannelsync_2.1.3_all.ipk",
+  "package_url": "https://raw.githubusercontent.com/OliOli2013/PPChannelSync-Plugin/main/packages/enigma2-plugin-extensions-ppchannelsync_2.1.3_all.ipk",
+  "download_url": "https://raw.githubusercontent.com/OliOli2013/PPChannelSync-Plugin/main/packages/enigma2-plugin-extensions-ppchannelsync_2.1.3_all.ipk",
+  "sha256": "1ea2cf59072b10cef5a32770c5dd95c481a7f4b8bb853d3522556224ceb839e4",
+  "size": 32812,
+  "description": "Obsługa menu i baz kanałów OpenPLi 10 oraz kontrola wyniku instalacji.",
   "notes": [
-    "Wtyczka i instalator wymagają połączenia HTTPS z weryfikacją certyfikatu oraz poprawnej sumy SHA-256 pakietu.",
-    "Na systemach z opkg instalowany jest plik IPK, a na systemach z dpkg plik DEB.",
-    "Aktualizator odrzuca błędne adresy i usuwa pliki tymczasowe po instalacji."
+    "Przycisk OK uruchamia wskazaną funkcję i zaznacza właściwą satelitę na OpenPLi 10.",
+    "Synchronizacja odczytuje wszystkie transpondery lamedb /4/ i zachowuje poprawny typ usługi w lamedb5.",
+    "Instalator i aktualizator potwierdzają stan pakietu i numer wersji po instalacji. Po aktualizacji uruchom ponownie GUI Enigma2."
   ],
   "changelog": [
-    "Wtyczka i instalator wymagają połączenia HTTPS z weryfikacją certyfikatu oraz poprawnej sumy SHA-256 pakietu.",
-    "Na systemach z opkg instalowany jest plik IPK, a na systemach z dpkg plik DEB.",
-    "Aktualizator odrzuca błędne adresy i usuwa pliki tymczasowe po instalacji."
+    "Przycisk OK uruchamia wskazaną funkcję i zaznacza właściwą satelitę na OpenPLi 10.",
+    "Synchronizacja odczytuje wszystkie transpondery lamedb /4/ i zachowuje poprawny typ usługi w lamedb5.",
+    "Instalator i aktualizator potwierdzają stan pakietu i numer wersji po instalacji. Po aktualizacji uruchom ponownie GUI Enigma2."
   ],
-  "deb_url": "https://raw.githubusercontent.com/OliOli2013/PPChannelSync-Plugin/main/packages/enigma2-plugin-extensions-ppchannelsync_2.1.2_all.deb",
-  "deb_sha256": "c935dc48957d060b5cbc2c7bc4a4d7a7e07821d94464ffb6e84ed27621443ef0",
-  "deb_size": 28504
+  "deb_url": "https://raw.githubusercontent.com/OliOli2013/PPChannelSync-Plugin/main/packages/enigma2-plugin-extensions-ppchannelsync_2.1.3_all.deb",
+  "deb_sha256": "1ea2cf59072b10cef5a32770c5dd95c481a7f4b8bb853d3522556224ceb839e4",
+  "deb_size": 32812
 }
