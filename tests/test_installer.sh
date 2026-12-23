@@ -25,14 +25,26 @@ set -eu
 case "$0 $*" in
     *"dpkg -i "*.deb) echo deb > "$TEST_ROOT/result";;
     *"opkg install "*.ipk) echo ipk > "$TEST_ROOT/result";;
+    *"opkg --force-reinstall install "*.ipk) echo reinstall > "$TEST_ROOT/result";;
     *"opkg status enigma2-plugin-extensions-ppchannelsync"|*"dpkg -s enigma2-plugin-extensions-ppchannelsync")
+        if [ ! -f "$TEST_ROOT/result" ]; then
+            [ -n "$PREVIOUS" ] || exit 1
+            printf 'Status: install user installed\nVersion: %s\n' "$PREVIOUS"
+            exit 0
+        fi
         printf 'Status: %s\nVersion: %s\n' "$STATUS" "$MOCK_VERSION";;
     *) exit 2;;
 esac
 MOCK
 chmod +x "$P/curl" "$P/dpkg"
 cp "$P/dpkg" "$P/opkg"
-export CORRUPT="" STATUS="install ok installed"
+export CORRUPT="" STATUS="install ok installed" PREVIOUS=""
+PREVIOUS="$MOCK_VERSION" sh installer.sh
+test "$(cat "$P/result")" = reinstall
+rm "$P/result"
+PREVIOUS=2.1.2 sh installer.sh
+test "$(cat "$P/result")" = ipk
+rm "$P/result"
 for ext in ipk deb; do
     for status in "install ok installed" "install user installed"; do
         STATUS="$status" sh installer.sh

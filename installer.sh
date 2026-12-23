@@ -54,7 +54,13 @@ fetch_file "$URL" "$FILE"
     exit 1
 }
 if [ "$EXT" = ipk ]; then
-    opkg install "$FILE"
+    # opkg 0.6.3 refuses a local file matching the installed version.
+    CURRENT="$(opkg status "$PACKAGE" 2>/dev/null || true)"
+    if [ "$(printf '%s\n' "$CURRENT" | sed -n 's/^Version:[[:space:]]*//p')" = "$VERSION" ]; then
+        opkg --force-reinstall install "$FILE"
+    else
+        opkg install "$FILE"
+    fi
     STATUS="$(opkg status "$PACKAGE")"
 else
     dpkg -i "$FILE"
