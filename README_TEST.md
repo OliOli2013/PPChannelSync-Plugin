@@ -1,8 +1,8 @@
-# Test PP Channel Sync 2.1.3 na OpenPLi 10
+# Test PP Channel Sync 2.2.0 na OpenPLi 10
 
 Przed zmianami zachowaj własną kopię ustawień i list kanałów. Próbę zapisu przeprowadź na liście testowej.
 
-1. Zainstaluj IPK, sprawdź wersję i stan w opkg, a następnie uruchom ponownie GUI. W menu wtyczek otwórz PP Channel Sync i sprawdź numer wersji 2.1.3.
+1. Zainstaluj IPK, sprawdź wersję i stan w opkg, a następnie uruchom ponownie GUI. W menu wtyczek otwórz PP Channel Sync i sprawdź numer wersji 2.2.0.
 2. Żółtym przyciskiem otwórz wybór satelitów. Przejdź do drugiej pozycji i naciśnij OK. Upewnij się, że zmieniło się zaznaczenie tylko tej pozycji. Zapisz wybór zielonym przyciskiem.
 3. W wierszu „Tryb pracy” ustaw „Raport bez zapisu”. Kursor powinien pozostać w tym wierszu. Przejdź do „Sprawdź listę”, naciśnij OK i potwierdź sprawdzenie.
 4. Sprawdź, czy raport pokazuje osobny wynik oraz liczbę nowych kanałów dla każdej pozycji.
@@ -13,6 +13,10 @@ Przed zmianami zachowaj własną kopię ustawień i list kanałów. Próbę zapi
 9. Uruchom korektę drugi raz. Kanały i markery nie mogą się zdublować.
 10. W razie problemu wybierz „Przygotuj raport do wysłania”. Przed udostępnieniem pliku /tmp/ppchannelsync_support.zip sprawdź zawartość pod kątem danych prywatnych.
 
+## Niezależny test AIO
+
+Wybierz pozycje orbitalne. Porównaj sumy plików lamedb i bukietów przed i po otwarciu raportu AIO. Sprawdź każdy filtr, szczegóły wpisu, wyjście podczas ładowania i zapis zielonym przyciskiem. Zweryfikuj, że w `/tmp/ppchannelsync_aio.txt` nie ma adresów strumieni. Dla trybu offline odłącz sieć przy pustej pamięci podręcznej i sprawdź komunikat błędu bez zmian w ustawieniach DVB.
+
 ## Testy programowe
 
 W głównym katalogu repozytorium wykonaj
@@ -21,7 +25,7 @@ W głównym katalogu repozytorium wykonaj
 set -e
 for test in tests/test*.py; do python3 -B "$test"; done
 sh tests/test_installer.sh
-(cd packages && sha256sum -c *2.1.3_all.*.sha256)
+(cd packages && sha256sum -c *2.2.0_all.*.sha256)
 ```
 
 Testy w repozytorium wykorzystują lokalne dane DVB i atrapy urządzenia oraz menedżerów pakietów. Nie wykonują instalacji na tunerze. Kontrolują wybór wiersza, obsługę pilota, zapis obu formatów baz, tworzenie i odtwarzanie kopii oraz odrzucanie pakietu przy złej sumie, wersji lub niepełnej instalacji.

@@ -13,7 +13,7 @@ DATA="$BUILD/data"
 NAME="enigma2-plugin-extensions-ppchannelsync_""$VERSION""_all"
 
 mkdir -p "$CONTROL" "$DATA/$PLUGIN" "$ROOT/packages"
-for file in __init__.py plugin.py plugin.png qr.png; do
+for file in __init__.py plugin.py aio_channels.py plugin.png qr.png; do
     install -m 644 "$ROOT/$PLUGIN/$file" "$DATA/$PLUGIN/$file"
 done
 

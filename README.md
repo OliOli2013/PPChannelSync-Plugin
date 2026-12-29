@@ -1,6 +1,6 @@
-# PP Channel Sync 2.1.3
+# PP Channel Sync 2.2.0
 
-[Wydanie 2.1.3 · 23.12.2026](https://aio-iptv-projekt.pages.dev/plugin-pp-channel-sync) · [Archiwum dokumentacji](docs/archive/README.md)
+[Wydanie 2.2.0 · 29.12.2026](https://aio-iptv-projekt.pages.dev/plugin-pp-channel-sync) · [Archiwum dokumentacji](docs/archive/README.md)
 
 **PP Channel Sync** to wtyczka Enigma2 służąca do bezpiecznej korekty parametrów kanałów satelitarnych oraz dopisywania pewnych nowych kanałów do istniejących bukietów użytkownika.
 
@@ -21,6 +21,16 @@ Kontakt: **aio-iptv@wp.pl**
 - natywna obsługa `lamedb /4/` i `lamedb5 /5/`;
 - pełna kopia bezpieczeństwa i automatyczny rollback po błędzie zapisu;
 - zgodność z Enigma2 Python 2.7 oraz Python 3.
+
+## Raport nazw i zmian AIO • 2.2.0
+
+1. Wybierz pozycje orbitalne i przejdź do **Raport nazw i zmian AIO**. Otwórz tę opcję przyciskiem OK. Porównanie nazw DVB-S z lokalnych bukietów odbywa się w tle, niezależnie od trybu korekty. Pozycje IPTV, naziemne i kablowe są pomijane.
+2. Żółty przełącza wszystkie wpisy, możliwe zmiany, inne nazwy, niejednoznaczne, dopasowane i nierozpoznane stacje. Wybierz pozycję i naciśnij OK, aby zobaczyć identyfikator, dostępne aliasy, datę zakończenia lub następcę. Nie każdy wpis zawiera te informacje.
+3. Zielony **wewnątrz raportu** zapisuje pełne zestawienie ze wszystkich filtrów w `/tmp/ppchannelsync_aio.txt`. Plik jest lokalny, nie jest automatycznie dołączany do paczki wsparcia. EXIT wraca do menu.
+
+Podobna nazwa może dotyczyć innego kraju lub wersji regionalnej. Informacja o zamknięciu stacji dotyczy rekordu w katalogu. Nie jest potwierdzeniem wyłączenia emisji DVB-S. Raport nie modyfikuje bukietów, parametrów transponderów ani plików lamedb. Tradycyjna synchronizacja ma własne źródła i działa niezależnie od raportu.
+
+Pobieranie bazy AIO wymaga HTTPS z weryfikacją certyfikatów. Porównanie odbywa się na tunerze, bez wysyłania list. Kopia w katalogu tymczasowym jest używana przez dobę, a w razie awarii pobrania do siedmiu dni, jeśli nadal jest dostępna.
 
 ## OpenPLi 10 w wersji 2.1.3
 
@@ -57,16 +67,16 @@ W 2.0.x silnik był zbyt mocno ograniczony i nie wykonywał dwóch funkcji znany
 
 ## Instalacja
 
-Na OpenPLi 10 pobierz [pakiet IPK 2.1.3](packages/enigma2-plugin-extensions-ppchannelsync_2.1.3_all.ipk) i [sumę SHA-256](packages/enigma2-plugin-extensions-ppchannelsync_2.1.3_all.ipk.sha256). Skopiuj oba pliki do katalogu /tmp tunera i uruchom w terminalu
+Na OpenPLi 10 pobierz [pakiet IPK 2.2.0](packages/enigma2-plugin-extensions-ppchannelsync_2.2.0_all.ipk) i [sumę SHA-256](packages/enigma2-plugin-extensions-ppchannelsync_2.2.0_all.ipk.sha256). Skopiuj oba pliki do katalogu /tmp tunera i uruchom w terminalu
 
 ```sh
 cd /tmp &&
-sha256sum -c enigma2-plugin-extensions-ppchannelsync_2.1.3_all.ipk.sha256 &&
-opkg install /tmp/enigma2-plugin-extensions-ppchannelsync_2.1.3_all.ipk &&
+sha256sum -c enigma2-plugin-extensions-ppchannelsync_2.2.0_all.ipk.sha256 &&
+opkg install /tmp/enigma2-plugin-extensions-ppchannelsync_2.2.0_all.ipk &&
 opkg status enigma2-plugin-extensions-ppchannelsync
 ```
 
-W wyniku sprawdź wersję 2.1.3 i stan „install user installed” lub „install ok installed”. Dla obrazów z dpkg dostępny jest [pakiet DEB](packages/enigma2-plugin-extensions-ppchannelsync_2.1.3_all.deb) wraz z [sumą SHA-256](packages/enigma2-plugin-extensions-ppchannelsync_2.1.3_all.deb.sha256).
+W wyniku sprawdź wersję 2.2.0 i stan „install user installed” lub „install ok installed”. Dla obrazów z dpkg dostępny jest [pakiet DEB](packages/enigma2-plugin-extensions-ppchannelsync_2.2.0_all.deb) wraz z [sumą SHA-256](packages/enigma2-plugin-extensions-ppchannelsync_2.2.0_all.deb.sha256).
 
 Możesz też pobrać [installer.sh](installer.sh) do /tmp i wykonać polecenie „sh /tmp/installer.sh”. Skrypt dobiera format, sprawdza pobraną paczkę i potwierdza stan instalacji. Po powodzeniu uruchom ponownie GUI Enigma2.
 
@@ -74,6 +84,7 @@ Możesz też pobrać [installer.sh](installer.sh) do /tmp i wykonać polecenie �
 
 Przed publicznym udostępnieniem raportu lub paczki wsparcia sprawdź ich zawartość. Nie dołączaj prywatnych adresów strumieni ani danych logowania.
 
+- raport nazw AIO (po ręcznym zapisie): `/tmp/ppchannelsync_aio.txt`
 - raport główny: `/tmp/ppchannelsync_report.txt`
 - raport techniczny: `/tmp/ppchannelsync_details.txt`
 - raport błędu: `/tmp/ppchannelsync_error.txt`

@@ -34,7 +34,7 @@ from Components.ActionMap import ActionMap
 from Components.Label import Label
 from Components.MenuList import MenuList
 
-PLUGIN_VERSION = "2.1.3"
+PLUGIN_VERSION = "2.2.0"
 PACKAGE_NAME = "enigma2-plugin-extensions-ppchannelsync"
 PLUGIN_NAME = "PP Channel Sync"
 AUTHOR = "by Paweł Pawełek"
@@ -46,6 +46,7 @@ CONFIG_PATH = "/etc/enigma2/ppchannelsync2.conf"
 STATE_PATH = "/etc/enigma2/ppchannelsync2_state.conf"
 WORK_DIR = "/tmp/ppchannelsync2"
 REPORT_PATH = "/tmp/ppchannelsync_report.txt"
+AIO_REPORT_PATH = "/tmp/ppchannelsync_aio.txt"
 DETAIL_REPORT_PATH = "/tmp/ppchannelsync_details.txt"
 ERROR_PATH = "/tmp/ppchannelsync_error.txt"
 UPDATE_INFO_PATH = "/tmp/ppchannelsync_update_info.txt"
@@ -82,6 +83,25 @@ def _system_lang():
 
 _LANG = _system_lang()
 _TR = {
+    "Raport nazw i zmian AIO": "AIO names and changes report",
+    "Porównuje nazwy stacji na wybranych satelitach. Pokazuje aliasy i możliwych następców. Nie zmienia bukietów ani lamedb.": "Compares station names on selected satellites and shows aliases and possible successors. No bouquet or lamedb changes.",
+    "Porównanie nazw. Nie potwierdza parametrów ani dostępności kanałów. Lista bez zmian.": "Name comparison only. Reception and parameters are not verified. Your list remains unchanged.",
+    "Brak nazw kanałów DVB-S w wybranych bukietach.": "No named DVB-S channels in the selected bouquets.",
+    "Brak dopasowania w bazie AIO.": "No AIO catalogue match.",
+    "Kilka stacji o tej nazwie": "Multiple channels share this name",
+    "Inne nazwy": "Aliases",
+    "Data zakończenia w katalogu": "End date in catalogue",
+    "Następca według katalogu": "Successor in catalogue",
+    "Zmiana": "Change",
+    "Inna nazwa": "Alias",
+    "Niejednoznaczne": "Ambiguous",
+    "Dopasowanie": "Matched",
+    "Brak": "Missing",
+    "Sprawdzam nazwy stacji w bazie AIO…": "Checking station names in AIO…",
+    "Żółty — filtr    •    OK — szczegóły    •    Zielony — zapisz raport    •    EXIT — wróć": "Yellow — filter    •    OK — details    •    Green — save report    •    EXIT — back",
+    "Raport AIO jest niedostępny.": "AIO report unavailable.",
+    "Wszystkie stacje": "All stations",
+    "Zapisano pełny raport": "Full report saved",
     "Wybrane satelity": "Selected satellites",
     "Tryb pracy": "Operation mode",
     "Uruchom synchronizację": "Run synchronization",
@@ -1984,6 +2004,214 @@ def configure_menu(menu, font_size, height, callback=None):
             pass
 
 
+def _report_name(value):
+    """Keep control codes and URL-shaped service descriptions out of the report."""
+    value = " ".join((value or "").split()).strip()
+    if (not usable_name(value) or len(value) > 160 or "://" in value
+            or "%3a" in value.lower() or "@" in value or "?" in value):
+        return ""
+    return value
+
+
+def _alias_key(name):
+    value = re.sub(r"\s+\(?(?:s|f|u)?hd\)?$|\s+\(?4k\)?$", "", normalize_name(name))
+    return "".join(ch for ch in value if ch.isalnum() or ch == "+")
+
+
+def aio_name_report(positions, loader=None):
+    """Independent, read-only path. Never construct or execute a DVB change plan."""
+    if loader is None:
+        from .aio_channels import load_index
+        loader = load_index
+    selected = set(positions)
+    if not selected:
+        raise ValueError(_("Nie wybrano żadnej satelity."))
+    databases = valid_local_databases()
+    rows = {}
+    for path in bouquet_files():
+        if os.path.islink(path) or not os.path.isfile(path):
+            continue
+        entries = parse_bouquet(path, databases)[1]
+        for entry in entries:
+            pos = entry.get("orbit")
+            name = _report_name(entry.get("name"))
+            if pos not in selected or not name:
+                continue
+            # Repeated occurrences of the same DVB service need one report item.
+            key = (pos, entry["key"], name)
+            rows[key] = (pos, name, ref_from_key(entry["key"]))
+    if not rows:
+        raise ValueError(_("Brak nazw kanałów DVB-S w wybranych bukietach."))
+    index = loader(sorted(set(name for pos, name, ref in rows.values())))
+    items = []
+    for pos, title, ref in rows.values():
+        hits = index.candidates(title)
+        if not hits:
+            status = "missing"
+            info = _("Brak dopasowania w bazie AIO.")
+        elif len(hits) > 1:
+            status = "ambiguous"
+            info = _("Kilka stacji o tej nazwie") + " (%d)\n" % len(hits)
+            info += ", ".join(sorted(h["id"] for h in hits)[:12])
+            if len(hits) > 12:
+                info += " …"
+        else:
+            hit = hits[0]
+            info = "%s  •  %s" % (hit["name"], hit["id"])
+            status = "match"
+            if hit.get("aliases"):
+                info += "\n" + _("Inne nazwy") + " — " + ", ".join(hit["aliases"][:8])
+                if (_alias_key(title) != _alias_key(hit["name"])
+                        and any(_alias_key(title) == _alias_key(name) for name in hit["aliases"])):
+                    status = "alias"
+            if hit.get("closed"):
+                status = "change"
+                info += "\n" + _("Data zakończenia w katalogu") + " — " + hit["closed"]
+            if hit.get("replaced_by"):
+                status = "change"
+                info += "\n" + _("Następca według katalogu") + " — " + hit["replaced_by"]
+        items.append((status, orbital_label(pos), title, ref, info))
+    items.sort(key=lambda item: (AIO_STATES.index(item[0]), item[1], item[2].lower(), item[3]))
+    return items
+
+
+AIO_STATES = ("change", "alias", "ambiguous", "match", "missing")
+AIO_LABELS = {"change": "Zmiana", "alias": "Inna nazwa", "ambiguous": "Niejednoznaczne",
+              "match": "Dopasowanie", "missing": "Brak"}
+
+
+def aio_report_text(items):
+    counts = dict((s, 0) for s in AIO_STATES)
+    for item in items:
+        counts[item[0]] += 1
+    head = ["PP Channel Sync %s • AIO • %s" % (PLUGIN_VERSION, time.strftime("%Y-%m-%d %H:%M")),
+            _("Porównanie nazw. Nie potwierdza parametrów ani dostępności kanałów. Lista bez zmian."),
+            "  •  ".join("%s %d" % (_(AIO_LABELS[s]), counts[s]) for s in AIO_STATES), ""]
+    for status, pos, title, ref, info in items:
+        head.append("[%s] %s  •  %s\n%s\n%s\n" % (_(AIO_LABELS[status]), pos, title, ref, info))
+    return "\n".join(head)
+
+
+def save_aio_report(items):
+    directory = os.path.dirname(AIO_REPORT_PATH)
+    fd, tmp = tempfile.mkstemp(prefix=".ppchannelsync-aio-", dir=directory)
+    try:
+        with os.fdopen(fd, "wb") as stream:
+            stream.write(aio_report_text(items).encode("utf-8"))
+        os.rename(tmp, AIO_REPORT_PATH)
+    finally:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+
+
+def _aio_worker(positions, out):
+    try:
+        items = aio_name_report(positions)
+        out.put((items, None))
+    except Exception as exc:
+        try:
+            reason = "%s" % exc
+        except UnicodeError:
+            reason = _("Raport AIO jest niedostępny.")
+        out.put((None, reason))
+
+
+class AIOReportScreen(Screen):
+    skin = """
+    <screen name="AIOReportScreen" position="center,center" size="1080,635" title="PP Channel Sync • AIO" backgroundColor="#101c29">
+        <widget name="summary" position="22,16" size="1036,32" font="Regular;23" foregroundColor="#00c8ff" transparent="1"/>
+        <widget name="notice" position="22,54" size="1036,32" font="Regular;20" foregroundColor="#dce8f6" transparent="1"/>
+        <widget name="channels" position="22,94" size="1036,323" scrollbarMode="showOnDemand" foregroundColor="#ffffff" backgroundColor="#071016" backgroundColorSelected="#1f5f95"/>
+        <widget name="details" position="22,431" size="1036,135" font="Regular;21" foregroundColor="#ffffff" transparent="1"/>
+        <widget name="help" position="22,579" size="1036,32" font="Regular;21" foregroundColor="#ffe34a" transparent="1"/>
+    </screen>"""
+
+    def __init__(self, session, positions):
+        from enigma import eTimer
+        try:
+            from queue import Queue
+        except ImportError:
+            from Queue import Queue
+        Screen.__init__(self, session)
+        self.positions = list(positions)
+        self.items, self.visible, self.group = [], [], 0
+        self.out = Queue()
+        self.timer = eTimer()
+        self.timer.callback.append(self.poll)
+        self["summary"] = Label(_("Sprawdzam nazwy stacji w bazie AIO…"))
+        self["notice"] = Label(_("Porównanie nazw. Nie potwierdza parametrów ani dostępności kanałów. Lista bez zmian."))
+        self["channels"] = MenuList([])
+        self["details"] = Label("")
+        self["help"] = Label(_("Żółty — filtr    •    OK — szczegóły    •    Zielony — zapisz raport    •    EXIT — wróć"))
+        configure_menu(self["channels"], 23, 35, self.details)
+        self["actions"] = ActionMap(["OkCancelActions", "ColorActions", "DirectionActions"], {
+            "cancel": self.close, "red": self.close, "ok": self.full_details, "yellow": self.filter,
+            "green": self.save, "up": self["channels"].up, "down": self["channels"].down,
+            "left": self["channels"].pageUp, "right": self["channels"].pageDown,
+        }, -1)
+        self.onLayoutFinish.append(self.start)
+        self.onClose.append(self.timer.stop)
+
+    def start(self):
+        import threading
+        worker = threading.Thread(target=_aio_worker, args=(self.positions, self.out))
+        worker.daemon = True
+        worker.start()
+        self.timer.start(150, False)
+
+    def poll(self):
+        if self.out.empty():
+            return
+        self.timer.stop()
+        self.items, error = self.out.get_nowait()
+        if error is not None:
+            self.items = []
+            self["summary"].setText(_("Raport AIO jest niedostępny."))
+            self["details"].setText(error[:280])
+            return
+        self.render()
+
+    def render(self):
+        state = (None,) + AIO_STATES
+        chosen = state[self.group]
+        self.visible = [row for row in self.items if not chosen or row[0] == chosen]
+        self["summary"].setText("%s  •  %d / %d" % (
+            _(AIO_LABELS[chosen]) if chosen else _("Wszystkie stacje"), len(self.visible), len(self.items)))
+        self["channels"].setList(["[%s]  %s   •   %s" % (_(AIO_LABELS[s]), pos, title)
+                                  for s, pos, title, ref, info in self.visible])
+        self.details()
+
+    def filter(self):
+        if self.items:
+            self.group = (self.group + 1) % (1 + len(AIO_STATES))
+            self.render()
+
+    def current(self):
+        idx = menu_index(self["channels"])
+        if 0 <= idx < len(self.visible):
+            return self.visible[idx]
+
+    def details(self):
+        row = self.current()
+        self["details"].setText((row[4] + "\n" + row[3]) if row else "")
+
+    def full_details(self):
+        row = self.current()
+        if row:
+            self.session.open(MessageBox, "%s  •  %s\n%s\n%s" % (row[1], row[2], row[3], row[4]),
+                              type=MessageBox.TYPE_INFO)
+
+    def save(self):
+        if not self.items:
+            return
+        try:
+            save_aio_report(self.items)
+            self.session.open(MessageBox, _("Zapisano pełny raport") + "\n" + AIO_REPORT_PATH,
+                              type=MessageBox.TYPE_INFO)
+        except (OSError, IOError) as exc:
+            self.session.open(MessageBox, "%s" % exc, type=MessageBox.TYPE_ERROR)
+
+
 class SatelliteSelectScreen(Screen):
     skin = """
     <screen name="SatelliteSelectScreen" position="center,center" size="1050,650" title="PP Channel Sync - satelity">
@@ -2140,6 +2368,7 @@ class PPChannelSyncScreen(Screen):
             ("cleanup", _("Napraw ślady wersji 1.x"), "Usuwa wyłącznie rozpoznawalne bloki i błędne dopiski utworzone przez wersje 1.x. Przed operacją wykonywana jest kopia."),
             ("report", _("Pokaż ostatni raport"), "Pokazuje czytelne podsumowanie ostatniego sprawdzenia lub korekty."),
             ("details", _("Pokaż raport techniczny"), "Pokazuje szczegóły: zmienione reference, brakujące rekordy i wynik osobno dla każdej satelity."),
+            ("aio", _("Raport nazw i zmian AIO"), _("Porównuje nazwy stacji na wybranych satelitach. Pokazuje aliasy i możliwych następców. Nie zmienia bukietów ani lamedb.")),
             ("backup", _("Utwórz kopię bezpieczeństwa"), "Tworzy natychmiastową kopię lamedb, lamedb5 oraz wszystkich bukietów TV i radio."),
             ("restore", _("Przywróć ostatnią kopię"), "Przywraca ostatnią kompletną kopię wykonaną przez PP Channel Sync."),
             ("diagnostics", _("Diagnostyka systemu"), "Sprawdza wykryte satelity, format bazy kanałów, liczbę usług i bukietów bez zmieniania listy."),
@@ -2213,6 +2442,11 @@ class PPChannelSyncScreen(Screen):
             self.show_report()
         elif action == "details":
             self.show_details()
+        elif action == "aio":
+            if self.positions:
+                self.session.open(AIOReportScreen, list(self.positions))
+            else:
+                self.popup(_("Nie wybrano żadnej satelity."), MessageBox.TYPE_ERROR)
         elif action == "backup":
             self.backup_now()
         elif action == "restore":
@@ -2255,6 +2489,9 @@ class PPChannelSyncScreen(Screen):
         self._run_with_mode(MODE_REPORT)
 
     def run_sync(self):
+        if self.current()[0] == "aio":
+            self.ok()
+            return
         self._run_with_mode(self.mode)
 
     def _run_with_mode(self, requested_mode):

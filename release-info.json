@@ -1,5 +1,5 @@
 {
-  "tag": "2.1.3",
-  "title": "PP Channel Sync 2.1.3",
-  "notes": "Przycisk OK uruchamia wskazaną funkcję i zaznacza właściwą satelitę na OpenPLi 10. Synchronizacja odczytuje wszystkie transpondery lamedb /4/ i zachowuje poprawny typ usługi w lamedb5. Instalator i aktualizator potwierdzają stan pakietu i numer wersji po instalacji. Po aktualizacji uruchom ponownie GUI Enigma2."
+  "tag": "2.2.0",
+  "title": "PP Channel Sync 2.2.0",
+  "notes": "Porównanie nazw stacji w tle, z aliasami, możliwymi następcami i oznaczeniem niejednoznacznych dopasowań. Żółty przycisk filtruje wyniki, OK pokazuje szczegóły, a zielony w raporcie zapisuje zestawienie. Raport nie zmienia bukietów, lamedb ani parametrów odbioru. Po instalacji uruchom ponownie GUI Enigma2."
 }

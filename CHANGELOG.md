@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.2.0 · 29.12.2026
+
+- Osobny raport AIO analizuje nazwy kanałów na zaznaczonych satelitach w tle.
+- Filtry pokazują aliasy, możliwych następców, niejednoznaczności i braki.
+- Zielony przycisk w raporcie pozwala zapisać pełny wynik. Obecne reguły korekty DVB pozostają bez zmian.
+
 ## 2.1.3 · 23.12.2026
 
 - Poprawiono obsługę pilota w menu głównym i wyborze satelitów na OpenPLi 10.
